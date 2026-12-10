@@ -41,3 +41,22 @@ module "secrets" {
   password_length = max(var.password_min_length, 24)
   require_symbol  = var.password_require_symbol
 }
+
+module "database" {
+  source                  = "./modules/database"
+  prefix                  = var.resource_prefix
+  region                  = var.region
+  zones                   = var.zones
+  subnet_ids              = module.network.db_subnet_ids
+  primary_ip              = cidrhost(cidrsubnet(var.vpc_cidr, 8, 21), 10)
+  replica_ip              = cidrhost(cidrsubnet(var.vpc_cidr, 8, 22), 10)
+  security_group_id       = module.security.db_sg_id
+  bucket_name             = module.storage.bucket_name
+  retention_days          = var.backup_retention_days
+  host_pattern            = "${join(".", slice(split(".", cidrhost(var.vpc_cidr, 0)), 0, 2))}.%"
+  password_min_length     = var.password_min_length
+  password_require_symbol = var.password_require_symbol
+
+  # NAT, routes, secrets and the bucket must exist before the VMs boot.
+  depends_on = [module.network, module.security, module.storage, module.secrets]
+}
