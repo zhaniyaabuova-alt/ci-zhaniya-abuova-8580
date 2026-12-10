@@ -18,3 +18,5 @@ data/
 # keys
 *.pem
 *.key
+
+!infra/terraform.tfvars

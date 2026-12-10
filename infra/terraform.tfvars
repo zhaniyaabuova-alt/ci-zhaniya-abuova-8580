@@ -1,0 +1,19 @@
+region = "us-east-1"
+zones  = ["us-east-1a", "us-east-1b"]
+
+theme                   = "Board games library"
+resource_prefix         = "ci-zhaniya-abuova-8580"
+vpc_cidr                = "10.33.0.0/16"
+traffic_pattern         = "spiky"
+rpo                     = "1h"
+rto                     = "30m"
+monthly_budget_usd      = 25
+db_engine               = "mysql"
+clickhouse_required     = false
+cluster                 = "k3s-on-autoscaled-vms"
+hpa_cpu_target          = 70
+password_min_length     = 16
+password_require_symbol = true
+alert_cpu_pct           = 80
+alert_5xx_per_min       = 5
+backup_retention_days   = 30
