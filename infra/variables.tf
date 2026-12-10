@@ -16,3 +16,10 @@ variable "password_require_symbol" { type = bool }
 variable "alert_cpu_pct" { type = number }
 variable "alert_5xx_per_min" { type = number }
 variable "backup_retention_days" { type = number }
+
+# Email for alarm notifications. Not in terraform.tfvars (the repo is public):
+#   terraform apply -var alert_email=you@example.com
+variable "alert_email" {
+  type    = string
+  default = ""
+}

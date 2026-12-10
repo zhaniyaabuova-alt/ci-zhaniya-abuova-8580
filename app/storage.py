@@ -5,7 +5,11 @@ default chains (instance role / service account / env), which is what the
 project requires. boto3 also honours AWS_ENDPOINT_URL (moto, MinIO...).
 """
 
+import os
 from pathlib import Path
+
+# Short expiry for download links (seconds); the project requires short-lived presigned URLs.
+PRESIGN_EXPIRES_SECONDS = int(os.environ.get("PRESIGN_EXPIRES_SECONDS", "300"))
 
 
 class LocalStorage:
@@ -24,19 +28,36 @@ class LocalStorage:
     def check(self) -> bool:
         return self.root.is_dir()
 
+    def presign(self, key: str, filename: str, content_type: str) -> str | None:
+        return None  # local files are streamed by the app
+
 
 class S3Storage:
     def __init__(self, bucket: str):
         import boto3
+        from botocore.config import Config
 
         self.bucket = bucket
-        self.client = boto3.client("s3")
+        self.client = boto3.client("s3", config=Config(signature_version="s3v4"))
 
     def put(self, key: str, data: bytes, content_type: str) -> None:
         self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
 
     def get(self, key: str) -> bytes:
         return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+
+    def presign(self, key: str, filename: str, content_type: str) -> str | None:
+        """Short-lived GET link signed with the instance role (no access keys)."""
+        return self.client.generate_presigned_url(
+            "get_object",
+            Params={
+                "Bucket": self.bucket,
+                "Key": key,
+                "ResponseContentDisposition": f'attachment; filename="{filename}"',
+                "ResponseContentType": content_type,
+            },
+            ExpiresIn=PRESIGN_EXPIRES_SECONDS,
+        )
 
     def check(self) -> bool:
         try:
@@ -63,6 +84,9 @@ class GCSStorage:
             return self.bucket.exists()
         except Exception:
             return False
+
+    def presign(self, key: str, filename: str, content_type: str) -> str | None:
+        return None  # not used on the AWS track
 
 
 def make_storage(backend: str, bucket: str):

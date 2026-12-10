@@ -14,3 +14,4 @@ data:
   LOG_LEVEL: "INFO"
   LOG_FORMAT: "json"
   PASSWORD_MIN_LENGTH: "16"
+  PRESIGN_EXPIRES_SECONDS: "120" # short-lived S3 download links

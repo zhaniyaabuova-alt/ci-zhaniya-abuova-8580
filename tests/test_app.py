@@ -86,3 +86,23 @@ def test_secrets_from_files(tmp_path, monkeypatch):
     assert s.secret_key == GOOD_KEY
     assert s.db_url == "postgresql+psycopg://app_rw:p%40ss%2Fword@db:5432/campus"
     assert s.db_engine == "postgresql"
+
+
+def test_attachment_url_needs_s3(client):
+    item_id = client.post("/api/items", json={"title": "local file"}).json()["id"]
+    client.post(f"/api/items/{item_id}/attachment", files={"file": ("a.txt", b"hi", "text/plain")})
+    assert client.get(f"/api/items/{item_id}/attachment-url").status_code == 404
+
+
+def test_s3_presigned_url_has_short_expiry(monkeypatch):
+    from app.storage import S3Storage
+
+    # signing is local: fake credentials are enough, nothing is sent to AWS
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIAEXAMPLE")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "example")
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+
+    storage = S3Storage("example-bucket")
+    url = storage.presign("items/1/abc", "a.txt", "text/plain")
+    assert "X-Amz-Expires=300" in url
+    assert "X-Amz-Signature=" in url

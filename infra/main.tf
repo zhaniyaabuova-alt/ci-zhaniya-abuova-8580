@@ -82,3 +82,18 @@ module "cluster" {
   # NAT, routes and the join token must exist before the nodes boot.
   depends_on = [module.network, module.security, module.secrets]
 }
+
+module "monitoring" {
+  source            = "./modules/monitoring"
+  prefix            = var.resource_prefix
+  region            = var.region
+  alb_arn_suffix    = module.lb.alb_arn_suffix
+  tg_arn_suffix     = module.lb.target_group_arn_suffix
+  asg_name          = module.cluster.agents_asg_name
+  k3s_server_id     = module.cluster.server_instance_id
+  db_primary_id     = module.database.primary_instance_id
+  db_replica_id     = module.database.replica_instance_id
+  alert_cpu_pct     = var.alert_cpu_pct
+  alert_5xx_per_min = var.alert_5xx_per_min
+  alert_email       = var.alert_email
+}

@@ -1,17 +1,33 @@
-# Starting point only: lint + tests. Extending it (build, security scans,
-# push to a registry, deploy, rollback) is part of your project.
+# CI/CD for ci-zhaniya-abuova-8580 (Board games library)
+#   every push / PR : lint -> test (incl. password-policy test) -> terraform fmt/validate
+#                     -> secret scan (gitleaks) -> IaC scan (Trivy config) -> build image -> image scan (Trivy, fail on CRITICAL)
+#   push to main    : push image to ECR with an immutable tag (git SHA) -> deploy to k3s, wait for readiness
+#   manual run      : rollback = deploy a previous tag (workflow_dispatch input "rollback_tag")
+# Learner Lab has no OIDC / IAM roles: short-lived lab credentials are stored in GitHub Secrets
+# (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN) and refreshed before each session.
 name: ci
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      rollback_tag:
+        description: "Image tag to deploy (rollback). Empty = normal pipeline."
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
+env:
+  AWS_REGION: us-east-1
+  PREFIX: ci-zhaniya-abuova-8580
+
 jobs:
   test:
+    if: github.event.inputs.rollback_tag == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,5 +37,95 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
-      - run: ruff check . && ruff format --check .
-      - run: pytest -q
+      - name: Lint
+        run: ruff check . && ruff format --check .
+      - name: Tests (app + password policy of my variant)
+        run: pytest -q
+
+  terraform:
+    if: github.event.inputs.rollback_tag == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: terraform fmt
+        run: terraform -chdir=infra fmt -check -recursive
+      - name: terraform validate
+        run: |
+          terraform -chdir=infra init -backend=false -input=false
+          terraform -chdir=infra validate
+
+  security:
+    if: github.event.inputs.rollback_tag == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # whole git history for the secret scan
+      - name: Secret scan (gitleaks, whole history) - fails the build on findings
+        uses: gitleaks/gitleaks-action@v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: IaC scan (Trivy config) - report HIGH/CRITICAL
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: infra
+          severity: HIGH,CRITICAL
+          exit-code: "0" # findings are reviewed in the report's security table
+          format: table
+
+  build:
+    needs: [test, terraform, security]
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        run: echo "tag=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Build image
+        run: docker build -t app:${{ steps.tag.outputs.tag }} .
+      - name: Image scan (Trivy) - fail on CRITICAL
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: app:${{ steps.tag.outputs.tag }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+  deploy:
+    needs: [build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: deploy
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      AWS_DEFAULT_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lab credentials present
+        run: aws sts get-caller-identity --query Arn --output text
+      - uses: docker/setup-buildx-action@v3
+      - name: Push image to ECR (immutable tag = git SHA, scan on push)
+        run: scripts/build-push.sh ${{ needs.build.outputs.tag }}
+      - name: Deploy to k3s and wait for the readiness probes
+        run: scripts/k8s-deploy.sh ${{ needs.build.outputs.tag }}
+
+  rollback:
+    if: github.event.inputs.rollback_tag != ''
+    runs-on: ubuntu-latest
+    concurrency: deploy
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      AWS_DEFAULT_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Roll back to ${{ github.event.inputs.rollback_tag }}
+        run: scripts/k8s-deploy.sh "${{ github.event.inputs.rollback_tag }}"

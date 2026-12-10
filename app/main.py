@@ -9,7 +9,7 @@ import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -19,7 +19,7 @@ from .config import ConfigError, Settings, load_settings
 from .db import Database, Item
 from .logs import setup_logging
 from .security import check_password
-from .storage import make_storage
+from .storage import PRESIGN_EXPIRES_SECONDS, make_storage
 
 log = logging.getLogger("campus")
 HOSTNAME = socket.gethostname()
@@ -200,12 +200,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.analytics.record("attach", item.id)
             return to_out(item)
 
+    @app.get("/api/items/{item_id}/attachment-url")
+    def attachment_url(item_id: int):
+        """Presigned (S3) download link with a short expiry."""
+        with db.session() as s:
+            item = get_or_404(s, item_id)
+            if not item.attachment_key:
+                raise HTTPException(404, "no attachment")
+            url = storage.presign(item.attachment_key, item.attachment_name or "file", item.attachment_type or "")
+            if url is None:
+                raise HTTPException(404, "presigned URLs need STORAGE_BACKEND=s3")
+            return {"url": url, "expires_in": PRESIGN_EXPIRES_SECONDS}
+
     @app.get("/api/items/{item_id}/attachment")
     def download(item_id: int):
         with db.session() as s:
             item = get_or_404(s, item_id)
             if not item.attachment_key:
                 raise HTTPException(404, "no attachment")
+            ctype = item.attachment_type or "application/octet-stream"
+            url = storage.presign(item.attachment_key, item.attachment_name or "file", ctype)
+            if url:  # S3: the browser downloads straight from the bucket with a short-lived link
+                return RedirectResponse(url, status_code=307)
             data = storage.get(item.attachment_key)
             headers = {"content-disposition": f'attachment; filename="{item.attachment_name}"'}
             return Response(data, media_type=item.attachment_type or "application/octet-stream", headers=headers)

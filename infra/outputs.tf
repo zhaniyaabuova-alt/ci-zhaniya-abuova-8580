@@ -14,3 +14,5 @@ output "ecr_repository_url" { value = module.cluster.ecr_repository_url }
 output "k3s_server_instance_id" { value = module.cluster.server_instance_id }
 output "k3s_server_ip" { value = module.cluster.server_private_ip }
 output "k3s_agents_asg" { value = module.cluster.agents_asg_name }
+output "sns_topic_arn" { value = module.monitoring.sns_topic_arn }
+output "dashboard_name" { value = module.monitoring.dashboard_name }
