@@ -13,14 +13,15 @@ for i in 1 2 3 4 5 6; do
   apt-get update -y && break
   sleep 20
 done
-apt-get install -y mysql-server rsync unattended-upgrades netcat-openbsd gzip cron
+apt-get install -y mysql-server rsync unattended-upgrades netcat-openbsd gzip cron curl unzip
 systemctl stop mysql
 
 for i in 1 2 3 4 5; do
-  snap wait system seed.loaded
-  snap install aws-cli --classic && break
+  curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscliv2.zip && break
   sleep 15
 done
+unzip -q -o /tmp/awscliv2.zip -d /tmp
+/tmp/aws/install --update
 aws --version
 
 # 2. Hardening: no SSH at all (access is through SSM Session Manager)
@@ -79,22 +80,19 @@ getsec() {
   done
   return 1
 }
-ROOTPW=$(getsec mysql-root)
 ADMINPW=$(getsec db-admin)
 RWPW=$(getsec db-app-rw)
 ROPW=$(getsec db-app-ro)
 REPLPW=$(getsec db-replication)
 
-# 6. Local setup, NOT replicated (sql_log_bin=0): password policy and root
+# 6. Local setup, NOT replicated (sql_log_bin=0): password policy
 mysql <<SQL
 SET sql_log_bin = 0;
 INSTALL COMPONENT 'file://component_validate_password';
 SET PERSIST validate_password.length = ${pw_length};
 SET PERSIST validate_password.policy = 'MEDIUM';
 SET PERSIST validate_password.special_char_count = ${special_count};
-ALTER USER 'root'@'localhost' IDENTIFIED WITH caching_sha2_password BY '$ROOTPW';
 SQL
-( umask 077; printf '[client]\nuser=root\npassword="%s"\n' "$ROOTPW" > /root/.my.cnf )
 
 # 7. Role specific part
 if [ "${role}" = "primary" ]; then
@@ -209,6 +207,6 @@ if [ "${role}" = "replica" ]; then
   runuser -u dbbackup -- /usr/local/bin/db-logical-backup >> /var/log/db-logical-backup.log 2>&1 || echo "WARN: first logical backup failed"
 fi
 
-unset ROOTPW ADMINPW RWPW ROPW REPLPW
+unset ADMINPW RWPW ROPW REPLPW
 touch /var/log/db-bootstrap.done
 echo "bootstrap done $(date -u +%FT%TZ)"

@@ -1,0 +1,11 @@
+# Keeps at least one pod running while a node is drained (node / zone drills).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: boardgames
+  namespace: boardgames
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: boardgames

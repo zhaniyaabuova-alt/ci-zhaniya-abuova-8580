@@ -1,0 +1,18 @@
+# ALB (443) -> NodePort 30080 on every node -> Traefik -> this Ingress -> Service -> pods
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: boardgames
+  namespace: boardgames
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: boardgames
+                port:
+                  number: 80

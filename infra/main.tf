@@ -3,6 +3,7 @@ terraform {
   required_providers {
     aws    = { source = "hashicorp/aws", version = "~> 5.0" }
     random = { source = "hashicorp/random", version = "~> 3.6" }
+    tls    = { source = "hashicorp/tls", version = "~> 4.0" }
   }
 }
 
@@ -59,4 +60,25 @@ module "database" {
 
   # NAT, routes, secrets and the bucket must exist before the VMs boot.
   depends_on = [module.network, module.security, module.storage, module.secrets]
+}
+
+module "lb" {
+  source            = "./modules/lb"
+  prefix            = var.resource_prefix
+  vpc_id            = module.network.vpc_id
+  public_subnet_ids = module.network.public_subnet_ids
+  lb_sg_id          = module.security.lb_sg_id
+}
+
+module "cluster" {
+  source           = "./modules/cluster"
+  prefix           = var.resource_prefix
+  region           = var.region
+  app_subnet_ids   = module.network.app_subnet_ids
+  app_sg_id        = module.security.app_sg_id
+  server_ip        = cidrhost(cidrsubnet(var.vpc_cidr, 8, 11), 10)
+  target_group_arn = module.lb.target_group_arn
+
+  # NAT, routes and the join token must exist before the nodes boot.
+  depends_on = [module.network, module.security, module.secrets]
 }

@@ -20,3 +20,4 @@ data/
 *.key
 
 !infra/terraform.tfvars
+evidence/

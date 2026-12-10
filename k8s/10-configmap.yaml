@@ -1,0 +1,16 @@
+# Non-secret settings. ${DB_PASSWORD} is filled in by the app from DB_PASSWORD_FILE.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: boardgames
+data:
+  APP_NAME: "Board games library"
+  APP_OWNER: "Zhaniya Abuova s23068299"
+  DB_URL: "mysql+pymysql://app_rw:${DB_PASSWORD}@10.33.21.10:3306/boardgames"
+  STORAGE_BACKEND: "s3"
+  BUCKET: "ci-zhaniya-abuova-8580-files"
+  AWS_DEFAULT_REGION: "us-east-1"
+  LOG_LEVEL: "INFO"
+  LOG_FORMAT: "json"
+  PASSWORD_MIN_LENGTH: "16"
